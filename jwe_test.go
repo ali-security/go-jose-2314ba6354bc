@@ -24,6 +24,8 @@ import (
 	"crypto/x509"
 	"math/big"
 	"regexp"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -62,6 +64,25 @@ func TestCompactParseJWE(t *testing.T) {
 		if err == nil {
 			t.Error("Able to parse invalid message", msg)
 		}
+	}
+}
+
+func TestCompactParseJWETooManySeparators(t *testing.T) {
+	// A compact JWE with a huge number of '.' separators must be rejected
+	// without allocating memory proportional to the number of separators.
+	input := "eyJhbGciOiJSU0EtT0FFUCIsImVuYyI6IkExMjhHQ00ifQ.dGVzdA.dGVzdA.dGVzdA.dGVzdA" + strings.Repeat(".", 1<<20)
+	limit := uint64(4 * len(input))
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := ParseEncrypted(input)
+	runtime.ReadMemStats(&after)
+
+	if err == nil {
+		t.Error("Able to parse message with too many parts")
+	}
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > limit {
+		t.Errorf("Allocated %d bytes for a %d byte message with too many parts", allocated, len(input))
 	}
 }
 
